@@ -16,6 +16,69 @@ int matrixMultiply(int N, const floatType* A, const floatType* B, floatType* C, 
 if (N<=0) { return STUDENTID;}//Your code must be able to deal with N=0 scenario without crashing. 			 			  	 	   	  	 			 	      
 
 //WRITE YOUR CODE HERE
+// Write a simple for loop fiorst
+
+// int i,j;
+
+// for (i = 0; i < N; i++)
+// {
+//     for (j = 0; j < N; j++)
+//     {
+//         float sum = 0.0f;
+//         for (int k = 0; k < N; k++)
+//             {
+                
+//                 // WE WANT COLUMN MAJOR
+//                 // so row last then col *N
+//                 // A[i, 0] * B[0, j] + 
+//                 // A[i, 1] * B[1, j] and so on
+//                 // the numbers will be k
+//                 sum += A[i + k*N] * B[k + j*N];
+//             }
+//         C[i + j*N] = sum;
+//     }
+// }
+
+// now for complex numbers
+// Z = a + bi
+// hence for 2 floats 32 bits each
+// we have  i guess
+// { x, y} where x is real and y is imaginary for a unitray matrix
+// (a.x + a.y (i)) * (b.x + b.y (i))
+// === a.x * b.x -> real
+// === a.x * b.y (i) -> complex
+// === a.y (i)  * b.x -> complex
+// === a.y (i)  * b.y (i) -> real negative since i^2 = -1
+// then we sum just like a quad eq
+// real + negative and sum complex ones
+
+int i,j;
+
+for (i = 0; i < N; i++)
+{
+    for (j = 0; j < N; j++)
+    {
+        cuComplex total;
+        total.x = 0.0f;
+        total.y = 0.0f;
+
+        for (int k = 0; k < N; k++)
+            {
+                // a.x * b.x   - (a.y (i)  * b.y (i))
+                // from previous code
+                // sum += A[i + k*N] * B[k + j*N];
+                total.x += A[i + k*N].x * B[k + j*N].x - A[i + k*N].y * B[k + j*N].y;
+                // === a.x * b.y (i) -> complex
+                // === a.y (i)  * b.x -> complex
+                // sum these
+                total.y += (A[i + k*N].x * B[k + j*N].y) + (A[i + k*N].y * B[k + j*N].x);
+            }
+        C[i + j*N] = total;
+    }
+}
+
+
+
 
 return STUDENTID; 			 			  	 	   	  	 			 	      
 
