@@ -91,8 +91,8 @@ for (int j = 0; j < N; j++)
 
     for (int k = 0; k < N; k++)
     {
-        floatType b_real = B[k + j*N].real();
-        floatType b_imag = B[k + j*N],imag();
+        float b_real = B[k + j*N].real();
+        float b_imag = B[k + j*N],imag();
         
         for (int i = 0; i < N; i++)
         {
