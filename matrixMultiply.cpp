@@ -54,14 +54,15 @@ if (N<=0) { return STUDENTID;}//Your code must be able to deal with N=0 scenario
 
 int i,j;
 
-for (i = 0; i < N; i++)
+for (k = 0; k < N; k++)
 {
     for (j = 0; j < N; j++)
     {
         // floatType total(0.0f, 0.0f);
+        // why???? :((
         float total_x = 0.0f, total_y = 0.0f;
 
-        for (int k = 0; k < N; k++)
+        for (int i = 0; i < N; i++)
             {
                 floatType a = A[i + k*N];
                 floatType b = B[k + j*N];
