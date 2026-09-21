@@ -54,9 +54,9 @@ if (N<=0) { return STUDENTID;}//Your code must be able to deal with N=0 scenario
 
 int i,j,k;
 
-for (k = 0; k < N; k++)
+for (j = 0; j < N; j++)
 {
-    for (j = 0; j < N; j++)
+    for (k = 0; k < N; k++)
     {
         // floatType total(0.0f, 0.0f);
         // why???? :((
