@@ -58,24 +58,31 @@ for (i = 0; i < N; i++)
 {
     for (j = 0; j < N; j++)
     {
-        cuComplex total;
-        total.x = 0.0f;
-        total.y = 0.0f;
+        // floatType total(0.0f, 0.0f);
+        float total_x = 0.0f, total_y = 0.0f;
 
         for (int k = 0; k < N; k++)
             {
+                floatType a = A[i + k*N];
+                floatType b = B[k + j*N];
                 // a.x * b.x   - (a.y (i)  * b.y (i))
                 // from previous code
                 // sum += A[i + k*N] * B[k + j*N];
-                total.x += A[i + k*N].x * B[k + j*N].x - A[i + k*N].y * B[k + j*N].y;
+                // total.x += A[i + k*N].x * B[k + j*N].x - A[i + k*N].y * B[k + j*N].y;
+                total_x += a.real() * b.real() - a.imag() * b.imag();
                 // === a.x * b.y (i) -> complex
                 // === a.y (i)  * b.x -> complex
                 // sum these
-                total.y += (A[i + k*N].x * B[k + j*N].y) + (A[i + k*N].y * B[k + j*N].x);
+                // total.y += (A[i + k*N].x * B[k + j*N].y) + (A[i + k*N].y * B[k + j*N].x);
+                total_y += a.real() * b.imag() + a.imag() * b.real();
+                
+
             }
-        C[i + j*N] = total;
+        C[i + j*N] = floatType(total_x, total_y);
     }
 }
+// no operator on these aliases :((
+
 
 
 
