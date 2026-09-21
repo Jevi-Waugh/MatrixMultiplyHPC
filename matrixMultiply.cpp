@@ -86,18 +86,20 @@ int i,j,k;
 #pragma omp parallel for
 for (int j = 0; j < N; j++)
 {
-    for (int i = 0; i < N; i++)                      // zero column j first
+    for (int i = 0; i < N; i++)                     
         C[i + j*N] = floatType(0.0f, 0.0f);
 
     for (int k = 0; k < N; k++)
     {
+        floatType b_real = B[k + j*N].real();
+        floatType b_imag = B[k + j*N],imag();
+        
         for (int i = 0; i < N; i++)
         {
             floatType a = A[i + k*N];
-            floatType b = B[k + j*N];
 
-            float cr = C[i + j*N].real() + (a.real() * b.real() - a.imag() * b.imag());
-            float ci = C[i + j*N].imag() + (a.real() * b.imag() + a.imag() * b.real());
+            float cr = C[i + j*N].real() + (a.real() * b_real - a.imag() * b_imag);
+            float ci = C[i + j*N].imag() + (a.real() * b_imag + a.imag() * b_real);
             C[i + j*N] = floatType(cr, ci);
         }
     }
