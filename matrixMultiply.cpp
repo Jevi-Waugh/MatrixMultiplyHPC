@@ -83,7 +83,7 @@ int i,j,k;
 //     }
 // }
 // no operator on these aliases :((
-
+#pragma omp parallel for
 for (int j = 0; j < N; j++)
 {
     for (int i = 0; i < N; i++)                      // zero column j first
