@@ -83,24 +83,70 @@ int i,j,k;
 //     }
 // }
 // no operator on these aliases :((
+// #pragma omp parallel for
+// for (int j = 0; j < N; j++)
+// {
+//     for (int i = 0; i < N; i++)                     
+//         C[i + j*N] = floatType(0.0f, 0.0f);
+
+//     for (int k = 0; k < N; k++)
+//     {
+//         float b_real = B[k + j*N].real();
+//         float b_imag = B[k + j*N].imag();
+        
+//         for (int i = 0; i < N; i++)
+//         {
+//             floatType a = A[i + k*N];
+
+//             float cr = C[i + j*N].real() + (a.real() * b_real - a.imag() * b_imag);
+//             float ci = C[i + j*N].imag() + (a.real() * b_imag + a.imag() * b_real);
+//             C[i + j*N] = floatType(cr, ci);
+//         }
+//     }
+// }
+
+const float* Af = reinterpret_cast<const float*>(A);
+const float* Bf = reinterpret_cast<const float*>(B);
+float*       Cf = reinterpret_cast<float*>(C);
+
+const int iVec = N - (N % 4);          
+
 #pragma omp parallel for
 for (int j = 0; j < N; j++)
 {
-    for (int i = 0; i < N; i++)                     
-        C[i + j*N] = floatType(0.0f, 0.0f);
+    float* cCol = Cf + 2*(j*N);     
+
+    for (int idx = 0; idx < 2*N; idx++) cCol[idx] = 0.0f;
 
     for (int k = 0; k < N; k++)
     {
-        float b_real = B[k + j*N].real();
-        float b_imag = B[k + j*N].imag();
-        
-        for (int i = 0; i < N; i++)
-        {
-            floatType a = A[i + k*N];
+        const float b_real = Bf[2*(k + j*N)];
+        const float b_imag = Bf[2*(k + j*N) + 1];
 
-            float cr = C[i + j*N].real() + (a.real() * b_real - a.imag() * b_imag);
-            float ci = C[i + j*N].imag() + (a.real() * b_imag + a.imag() * b_real);
-            C[i + j*N] = floatType(cr, ci);
+        const __m256 vbr = _mm256_set1_ps(b_real);
+        const __m256 vbi = _mm256_set1_ps(b_imag);
+
+        const float* aCol = Af + 2*(k*N);  
+
+        int i = 0;
+        for (; i < iVec; i += 4)            
+        {
+            __m256 a  = _mm256_loadu_ps(aCol + 2*i);
+            __m256 t1 = _mm256_mul_ps(a, vbr);
+            __m256 as = _mm256_permute_ps(a, 0xB1);
+            __m256 t2 = _mm256_mul_ps(as, vbi);
+            __m256 p  = _mm256_addsub_ps(t1, t2);
+
+            __m256 c  = _mm256_loadu_ps(cCol + 2*i);
+            _mm256_storeu_ps(cCol + 2*i, _mm256_add_ps(c, p));
+        }
+
+        for (; i < N; i++)                
+        {
+            const float ar = aCol[2*i];
+            const float ai = aCol[2*i + 1];
+            cCol[2*i]     += ar*b_real - ai*b_imag;
+            cCol[2*i + 1] += ar*b_imag + ai*b_real;
         }
     }
 }
