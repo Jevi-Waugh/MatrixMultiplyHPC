@@ -109,47 +109,74 @@ const float* Af = reinterpret_cast<const float*>(A);
 const float* Bf = reinterpret_cast<const float*>(B);
 float*       Cf = reinterpret_cast<float*>(C);
 
-const int iVec = N - (N % 4);          
+const int iVec = N - (N % 4);   // rows covered by the vector tiles
+const int jVec = N - (N % 4);   // cols covered by the vector tiles
 
 #pragma omp parallel for
-for (int j = 0; j < N; j++)
-{
-    float* cCol = Cf + 2*(j*N);     
-
-    for (int idx = 0; idx < 2*N; idx++) cCol[idx] = 0.0f;
-
-    for (int k = 0; k < N; k++)
+    for (int jb = 0; jb < jVec; jb += 4)
     {
-        const float b_real = Bf[2*(k + j*N)];
-        const float b_imag = Bf[2*(k + j*N) + 1];
-
-        const __m256 vbr = _mm256_set1_ps(b_real);
-        const __m256 vbi = _mm256_set1_ps(b_imag);
-
-        const float* aCol = Af + 2*(k*N);  
-
-        int i = 0;
-        for (; i < iVec; i += 4)            
+        for (int ib = 0; ib < iVec; ib += 4)
         {
-            __m256 a  = _mm256_loadu_ps(aCol + 2*i);
-            __m256 t1 = _mm256_mul_ps(a, vbr);
-            __m256 as = _mm256_permute_ps(a, 0xB1);
-            __m256 t2 = _mm256_mul_ps(as, vbi);
-            __m256 p  = _mm256_addsub_ps(t1, t2);
+            __m256 acc0 = _mm256_setzero_ps();
+            __m256 acc1 = _mm256_setzero_ps();
+            __m256 acc2 = _mm256_setzero_ps();
+            __m256 acc3 = _mm256_setzero_ps();
 
-            __m256 c  = _mm256_loadu_ps(cCol + 2*i);
-            _mm256_storeu_ps(cCol + 2*i, _mm256_add_ps(c, p));
-        }
+            for (int k = 0; k < N; k++)
+            {
+                // 4 complex from column k of A, rows ib..ib+3
+                const __m256 a  = _mm256_loadu_ps(Af + 2*(ib + k*N));
+                // same 4, with real/imag swapped within each pair
+                const __m256 as = _mm256_permute_ps(a, 0xB1);
 
-        for (; i < N; i++)                
-        {
-            const float ar = aCol[2*i];
-            const float ai = aCol[2*i + 1];
-            cCol[2*i]     += ar*b_real - ai*b_imag;
-            cCol[2*i + 1] += ar*b_imag + ai*b_real;
+                const float* b0 = Bf + 2*(k + (jb+0)*N);
+                const float* b1 = Bf + 2*(k + (jb+1)*N);
+                const float* b2 = Bf + 2*(k + (jb+2)*N);
+                const float* b3 = Bf + 2*(k + (jb+3)*N);
+
+                // addsub: even lanes subtract, odd lanes add, which is exactly
+                //   real = ar*br - ai*bi
+                //   imag = ai*br + ar*bi
+                acc0 = _mm256_add_ps(acc0, _mm256_addsub_ps(
+                           _mm256_mul_ps(a,  _mm256_set1_ps(b0[0])),
+                           _mm256_mul_ps(as, _mm256_set1_ps(b0[1]))));
+                acc1 = _mm256_add_ps(acc1, _mm256_addsub_ps(
+                           _mm256_mul_ps(a,  _mm256_set1_ps(b1[0])),
+                           _mm256_mul_ps(as, _mm256_set1_ps(b1[1]))));
+                acc2 = _mm256_add_ps(acc2, _mm256_addsub_ps(
+                           _mm256_mul_ps(a,  _mm256_set1_ps(b2[0])),
+                           _mm256_mul_ps(as, _mm256_set1_ps(b2[1]))));
+                acc3 = _mm256_add_ps(acc3, _mm256_addsub_ps(
+                           _mm256_mul_ps(a,  _mm256_set1_ps(b3[0])),
+                           _mm256_mul_ps(as, _mm256_set1_ps(b3[1]))));
+            }
+
+            _mm256_storeu_ps(Cf + 2*(ib + (jb+0)*N), acc0);
+            _mm256_storeu_ps(Cf + 2*(ib + (jb+1)*N), acc1);
+            _mm256_storeu_ps(Cf + 2*(ib + (jb+2)*N), acc2);
+            _mm256_storeu_ps(Cf + 2*(ib + (jb+3)*N), acc3);
         }
     }
-}
+
+    // Leftovers when N is not a multiple of 4. Covers rows i >= iVec for the
+    // tiled columns, and every row for columns j >= jVec. Runs zero times at
+    // N = 512 or N = 2048, so it costs nothing there — it is correctness
+    // insurance for odd N (and for the N=0 / tiny-N cases).
+    for (int j = 0; j < N; j++)
+        for (int i = (j < jVec ? iVec : 0); i < N; i++)
+        {
+            float tr = 0.0f, ti = 0.0f;
+            for (int k = 0; k < N; k++)
+            {
+                const float ar = Af[2*(i + k*N)], ai = Af[2*(i + k*N) + 1];
+                const float br = Bf[2*(k + j*N)], bi = Bf[2*(k + j*N) + 1];
+                tr += ar*br - ai*bi;
+                ti += ar*bi + ai*br;
+            }
+            Cf[2*(i + j*N)]     = tr;
+            Cf[2*(i + j*N) + 1] = ti;
+        }
+
 
 
 
