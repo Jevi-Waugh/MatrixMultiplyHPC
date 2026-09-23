@@ -178,13 +178,13 @@ for(int j = 0; j < N; j++)
             // we need to subract real and add imag
             // and they are already in those indices -> even odd
             // -----------------------------------A[ar, ai] x [br, br] = A[ar*br, ai*br]----------A[ai, ar] x [bi, bi] = A[ai*bi, ar*bi]
-            const __m256 final_r1 = _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r1, avx_br), _mm256_mul_ps(a_permuted_r1, avx_bi));
-            // for the second register -> other 4 C numbers
-            const __m256 final_r2 = _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r2, avx_br), _mm256_mul_ps(a_permuted_r2, avx_bi));
+            // const __m256 final_r1 = _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r1, avx_br), _mm256_mul_ps(a_permuted_r1, avx_bi));
+            // // for the second register -> other 4 C numbers
+            // const __m256 final_r2 = _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r2, avx_br), _mm256_mul_ps(a_permuted_r2, avx_bi));
 
             // accumulate
-            c_r1 = _mm256_add_ps(c_r1, final_r1);
-            c_r2 = _mm256_add_ps(c_r2, final_r2);
+            c_r1 = _mm256_add_ps(c_r1, _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r1, avx_br), _mm256_mul_ps(a_permuted_r1, avx_bi)));
+            c_r2 = _mm256_add_ps(c_r2, _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r2, avx_br), _mm256_mul_ps(a_permuted_r2, avx_bi)));
             
         }
         // load c matrix
