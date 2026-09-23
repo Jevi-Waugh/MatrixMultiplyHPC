@@ -105,133 +105,102 @@ int i,j,k;
 //     }
 // }
 
-const float* Af = reinterpret_cast<const float*>(A);
-const float* Bf = reinterpret_cast<const float*>(B);
-float*       Cf = reinterpret_cast<float*>(C);
+// AVX requires ptr hence we are typecasting them
+const float* Aptr = (const float*)A;
+const float* Bptr = (const float*)B;
+float* Cptr = (float*)C;
 
-const int iVec = N - (N % 8);   // rows handled by the vector tiles
-const int jVec = N - (N % 4);   // cols handled by the vector tiles
+// __m256 = 8 floats ->32 bits each hence 256 bits
+// 4 COMPLEX NUMBERS EACH
+// [[A], [B]] -> A.real(), A.imag()
+// [[Ar], [Ai], [Br], [Bi]]
+// so we iterate a multiple of 8.
+const int left_overN = N - (N % 8);
 
-const int Ib = 256;
-const int Jb = 64;
-const int Kb = 128;
-
-#pragma omp parallel for
-for (int j = 0; j < N; j++)
+// AVX = 16 REGISTERS
+// 8 rows + 4 columns 
+#pragma omp parallel for // split across 4 cores
+for(int j = 0; j < N; j++)
 {
-    float* cc = Cf + 2*(j*N);
-    for (int t = 0; t < 2*N; t++) cc[t] = 0.0f;
-}
-
-for (int k0 = 0; k0 < N; k0 += Kb)
-{
-    const int kEnd = (k0 + Kb < N) ? (k0 + Kb) : N;
-
-#pragma omp parallel for
-    for (int j0 = 0; j0 < jVec; j0 += Jb)
+    for (int i = 0; i < N; i++)
     {
-        const int jEnd = (j0 + Jb < jVec) ? (j0 + Jb) : jVec;
+        Cptr[2*(i + j*N)] = 0.0f;
+        Cptr[2*(i + j*N) + 1] = 0.0f;
+    }
 
-        for (int i0 = 0; i0 < iVec; i0 += Ib)
+    for (int k = 0; k < N; k++)
+    {
+        // B[k + j*N]
+        const float br = Bptr[2*(k + j*N)];
+        const float bi = Bptr[2*((k + j*N) + 1)];
+        
+        // do avx stuff
+        const __m256 avx_br = _mm256_set1_ps(br);
+        const __m256 avx_bi = _mm256_set1_ps(bi);
+
+        // iterate for 8 rows
+        for (int i = 0; i < left_overN; i += 8)
         {
-            const int iEnd = (i0 + Ib < iVec) ? (i0 + Ib) : iVec;
+            // now we load 
+            const float* a_again_real = &Aptr[2*(i + k*N)];
+            float* cr = &Cptr[2*(i + j*N)];
+        
+            // we wanna use 2 registers - > can only fit 4C in a 256 since its 32 x 8
+            // 8 being 8 floats hence -> 4 complex numbers
+            // remember this is row 0-3
+            const __m256 a_again_8_float_max_r1 = _mm256_loadu_ps(a_again_real);
+            // then row 4-7
+            const __m256 a_again_8_float_max_r2 = _mm256_loadu_ps(a_again_real + 8);
 
-            for (int jb = j0; jb < jEnd; jb += 4)
+            // 8 rows so 8 complex numbers
+            // we have A[ar, ai]
+            // total_x += a.real() * b.real() - a.imag() * b.imag();
+            // total_y += a.real() * b.imag() + a.imag() * b.real();
+            //  |
+            //  |
+            //  |
+            // new real = ar·br − ai·bi
+            // new imag = ai·br + ar·bi  
+            // we need A[ar, ai] x [br, br] = A[ar*br, ai*br] <<<this is good
+            // and A[ar, ai] x [bi, bi] = A[ar*bi, ai*bi] <<<fuck
+            
+            // permute A
+            // |B3||B2|B1|B0|
+            // reverse
+            // |2|3|0|1| in binary, it only does for 4 bits each
+            // const __m256 a_permuted_r1 = _mm256_permute_ps(a_again_8_float_max_r1, 10110001)
+            const __m256 a_permuted_r1 = _mm256_permute_ps(a_again_8_float_max_r1, 0xB1);
+            // now permute second register
+            // const __m256 a_permuted_r2 = _mm256_permute_ps(a_again_8_float_max_r2, 10110001)
+            const __m256 a_permuted_r2 = _mm256_permute_ps(a_again_8_float_max_r2, 0xB1);
+            // and A[ai, ar] x [bi, bi] = A[ai*bi, ar*bi]  << fair dinkum
+
+            // we need to subract real and add imag
+            // and they are already in those indices -> even odd
+            // -----------------------------------A[ar, ai] x [br, br] = A[ar*br, ai*br]----------A[ai, ar] x [bi, bi] = A[ai*bi, ar*bi]
+            const __m256 final_r1 = _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r1, avx_br), _mm256_mul_ps(a_permuted_r1, avx_bi));
+            // for the second register -> other 4 C numbers
+            const __m256 final_r2 = _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r2, avx_br), _mm256_mul_ps(a_permuted_r2, avx_bi));
+
+            // load c matrix
+            const __m256 c_r1 = _mm256_loadu_ps(cr);
+            const __m256 c_r2 = _mm256_loadu_ps(cr+8);
+
+            // add running total
+            _mm256_storeu_ps(Cptr, _mm256_add_ps(c_r1, final_r1));
+            _mm256_storeu_ps(Cptr + 8, _mm256_add_ps(c_r2, final_r2));
+            
+        }
+        // leftover in case niot divisble peroperly
+        for (int i = left_overN; i < N; i++)
             {
-                float* c0 = Cf + 2*((jb+0)*N);
-                float* c1 = Cf + 2*((jb+1)*N);
-                float* c2 = Cf + 2*((jb+2)*N);
-                float* c3 = Cf + 2*((jb+3)*N);
-
-                for (int ib = i0; ib < iEnd; ib += 8)
-                {
-                    // partial sums from earlier k blocks
-                    __m256 acc0lo = _mm256_loadu_ps(c0 + 2*ib);
-                    __m256 acc0hi = _mm256_loadu_ps(c0 + 2*ib + 8);
-                    __m256 acc1lo = _mm256_loadu_ps(c1 + 2*ib);
-                    __m256 acc1hi = _mm256_loadu_ps(c1 + 2*ib + 8);
-                    __m256 acc2lo = _mm256_loadu_ps(c2 + 2*ib);
-                    __m256 acc2hi = _mm256_loadu_ps(c2 + 2*ib + 8);
-                    __m256 acc3lo = _mm256_loadu_ps(c3 + 2*ib);
-                    __m256 acc3hi = _mm256_loadu_ps(c3 + 2*ib + 8);
-
-                    for (int k = k0; k < kEnd; k++)
-                    {
-                        const float* aCol = Af + 2*(ib + k*N);
-
-                        const __m256 a_lo  = _mm256_loadu_ps(aCol);
-                        const __m256 a_hi  = _mm256_loadu_ps(aCol + 8);
-                        const __m256 as_lo = _mm256_permute_ps(a_lo, 0xB1);
-                        const __m256 as_hi = _mm256_permute_ps(a_hi, 0xB1);
-
-                        const float* b0 = Bf + 2*(k + (jb+0)*N);
-                        const float* b1 = Bf + 2*(k + (jb+1)*N);
-                        const float* b2 = Bf + 2*(k + (jb+2)*N);
-                        const float* b3 = Bf + 2*(k + (jb+3)*N);
-
-                        __m256 vbr = _mm256_set1_ps(b0[0]);
-                        __m256 vbi = _mm256_set1_ps(b0[1]);
-                        acc0lo = _mm256_add_ps(acc0lo, _mm256_addsub_ps(
-                                     _mm256_mul_ps(a_lo, vbr), _mm256_mul_ps(as_lo, vbi)));
-                        acc0hi = _mm256_add_ps(acc0hi, _mm256_addsub_ps(
-                                     _mm256_mul_ps(a_hi, vbr), _mm256_mul_ps(as_hi, vbi)));
-
-                        vbr = _mm256_set1_ps(b1[0]);
-                        vbi = _mm256_set1_ps(b1[1]);
-                        acc1lo = _mm256_add_ps(acc1lo, _mm256_addsub_ps(
-                                     _mm256_mul_ps(a_lo, vbr), _mm256_mul_ps(as_lo, vbi)));
-                        acc1hi = _mm256_add_ps(acc1hi, _mm256_addsub_ps(
-                                     _mm256_mul_ps(a_hi, vbr), _mm256_mul_ps(as_hi, vbi)));
-
-                        vbr = _mm256_set1_ps(b2[0]);
-                        vbi = _mm256_set1_ps(b2[1]);
-                        acc2lo = _mm256_add_ps(acc2lo, _mm256_addsub_ps(
-                                     _mm256_mul_ps(a_lo, vbr), _mm256_mul_ps(as_lo, vbi)));
-                        acc2hi = _mm256_add_ps(acc2hi, _mm256_addsub_ps(
-                                     _mm256_mul_ps(a_hi, vbr), _mm256_mul_ps(as_hi, vbi)));
-
-                        vbr = _mm256_set1_ps(b3[0]);
-                        vbi = _mm256_set1_ps(b3[1]);
-                        acc3lo = _mm256_add_ps(acc3lo, _mm256_addsub_ps(
-                                     _mm256_mul_ps(a_lo, vbr), _mm256_mul_ps(as_lo, vbi)));
-                        acc3hi = _mm256_add_ps(acc3hi, _mm256_addsub_ps(
-                                     _mm256_mul_ps(a_hi, vbr), _mm256_mul_ps(as_hi, vbi)));
-                    }
-
-                    _mm256_storeu_ps(c0 + 2*ib,     acc0lo);
-                    _mm256_storeu_ps(c0 + 2*ib + 8, acc0hi);
-                    _mm256_storeu_ps(c1 + 2*ib,     acc1lo);
-                    _mm256_storeu_ps(c1 + 2*ib + 8, acc1hi);
-                    _mm256_storeu_ps(c2 + 2*ib,     acc2lo);
-                    _mm256_storeu_ps(c2 + 2*ib + 8, acc2hi);
-                    _mm256_storeu_ps(c3 + 2*ib,     acc3lo);
-                    _mm256_storeu_ps(c3 + 2*ib + 8, acc3hi);
-                }
+                const float ar = Aptr[2*(i + k*N)];
+                const float ai = Aptr[2*(i + k*N) + 1];
+                Cptr[2*(i + j*N)] += ar*br - ai*bi;     
+                Cptr[2*(i + j*N) + 1] += ar*bi + ai*br;
             }
-        }
     }
 }
-
-// Leftovers: rows i >= iVec for the tiled columns, and every row for columns
-// j >= jVec. Assigns, so it overwrites the zero-fill. Runs zero times when N
-// is a multiple of 8 (512, 2048).
-for (int j = 0; j < N; j++)
-    for (int i = (j < jVec ? iVec : 0); i < N; i++)
-    {
-        float tr = 0.0f, ti = 0.0f;
-        for (int k = 0; k < N; k++)
-        {
-            const float ar = Af[2*(i + k*N)], ai = Af[2*(i + k*N) + 1];
-            const float br = Bf[2*(k + j*N)], bi = Bf[2*(k + j*N) + 1];
-            tr += ar*br - ai*bi;
-            ti += ar*bi + ai*br;
-        }
-        Cf[2*(i + j*N)]     = tr;
-        Cf[2*(i + j*N) + 1] = ti;
-    }
-
-
-
 
 
 
