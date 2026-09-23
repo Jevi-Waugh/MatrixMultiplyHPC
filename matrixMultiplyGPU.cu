@@ -35,97 +35,57 @@ return STUDENTID;
 //The kernel (device code) parameters have been setup almost the same as the host code, except the flags are passed in individually rather than as a pointer. This is done just so you don't have to copy the parameters to GPU memory first, you'll be able to pass in up to 3 on the function call.
 __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const floatTypeCUDA* B, floatTypeCUDA* C, int flag0, int flag1, int flag2){
 
-    using T = floatTypeCUDA;
-    using S = decltype(T{}.x);                // float for cuComplex, double for cuDoubleComplex
+    __shared__ floatTypeCUDA As[BK][BM];       // tile of A
+    __shared__ floatTypeCUDA Bs[BK][BN + 1];   // tile of B (+1 avoids bank conflicts)
 
-    const T* __restrict__ Ag = A;
-    const T* __restrict__ Bg = B;
-    T* __restrict__ Cg = C;
+    int tid = threadIdx.x;
+    int tx = tid % TX;                         // this thread's row slot
+    int ty = tid / TX;                         // this thread's column slot
+    int rowBase = blockIdx.x * BM;             // first row of this block's tile
+    int colBase = blockIdx.y * BN;             // first column of this block's tile
 
-    __shared__ T As[BK][BM];                  // As[k][i]: i contiguous (matches column-major A)
-    __shared__ T Bs[BK][BN + 1];              // +1 pad: avoids bank conflicts when storing
-
-    const int tid = threadIdx.x;
-    const int tx = tid % TX;                  // row slot within block
-    const int ty = tid / TX;                  // col slot within block
-    const int rowBase = blockIdx.x * BM;
-    const int colBase = blockIdx.y * BN;
-
-    T zero; zero.x = S(0); zero.y = S(0);
-
-    // Accumulators live in registers (separate real/imag arrays)
-    S accRe[TM][TN];
-    S accIm[TM][TN];
-    #pragma unroll
-    for (int m = 0; m < TM; ++m) {
-        #pragma unroll
-        for (int n = 0; n < TN; ++n) { accRe[m][n] = S(0); accIm[m][n] = S(0); }
-    }
+    floatTypeCUDA zero = {0, 0};
+    floatTypeCUDA acc[TM][TN] = {};            // this thread's 8x4 results, all zero
 
     for (int k0 = 0; k0 < N; k0 += BK) {
 
-        // ---- Load BM x BK tile of A. Consecutive threads read consecutive rows: coalesced.
-        #pragma unroll
-        for (int l = 0; l < (BM * BK) / NTHREADS; ++l) {
-            const int idx = tid + l * NTHREADS;
-            const int ii = idx % BM;
-            const int kk = idx / BM;
-            const int gi = rowBase + ii;
-            const int gk = k0 + kk;
-            As[kk][ii] = (gi < N && gk < N) ? Ag[gi + (size_t)gk * N] : zero;
+        // 1. All threads load a tile of A and B into shared memory (zero past the edge)
+        for (int idx = tid; idx < BM * BK; idx += NTHREADS) {
+            int i = rowBase + idx % BM, k = k0 + idx / BM;
+            As[idx / BM][idx % BM] = (i < N && k < N) ? A[i + (size_t)k * N] : zero;
         }
-
-        // ---- Load BK x BN tile of B. Consecutive threads read consecutive k (contiguous in a column).
-        #pragma unroll
-        for (int l = 0; l < (BK * BN) / NTHREADS; ++l) {
-            const int idx = tid + l * NTHREADS;
-            const int kk = idx % BK;
-            const int jj = idx / BK;
-            const int gk = k0 + kk;
-            const int gj = colBase + jj;
-            Bs[kk][jj] = (gk < N && gj < N) ? Bg[gk + (size_t)gj * N] : zero;
+        for (int idx = tid; idx < BK * BN; idx += NTHREADS) {
+            int k = k0 + idx % BK, j = colBase + idx / BK;
+            Bs[idx % BK][idx / BK] = (k < N && j < N) ? B[k + (size_t)j * N] : zero;
         }
-
         __syncthreads();
 
-        // ---- Compute: outer product of a TM column of A and a TN row of B, per k.
+        // 2. Each thread multiplies its part of the tiles into its 8x4 results
         #pragma unroll
-        for (int kk = 0; kk < BK; ++kk) {
-            T a[TM];
-            T b[TN];
+        for (int k = 0; k < BK; ++k) {
+            floatTypeCUDA b[TN];
             #pragma unroll
-            for (int m = 0; m < TM; ++m) a[m] = As[kk][tx + m * TX];
-            #pragma unroll
-            for (int n = 0; n < TN; ++n) b[n] = Bs[kk][ty + n * TY];
+            for (int n = 0; n < TN; ++n) b[n] = Bs[k][ty + n * TY];
 
             #pragma unroll
             for (int m = 0; m < TM; ++m) {
+                floatTypeCUDA a = As[k][tx + m * TX];
                 #pragma unroll
                 for (int n = 0; n < TN; ++n) {
-                    // (ar + i ai)(br + i bi) = (ar*br - ai*bi) + i(ar*bi + ai*br)
-                    accRe[m][n] = fma( a[m].x, b[n].x, accRe[m][n]);
-                    accRe[m][n] = fma(-a[m].y, b[n].y, accRe[m][n]);
-                    accIm[m][n] = fma( a[m].x, b[n].y, accIm[m][n]);
-                    accIm[m][n] = fma( a[m].y, b[n].x, accIm[m][n]);
+                    acc[m][n].x += a.x * b[n].x - a.y * b[n].y;   // real part
+                    acc[m][n].y += a.x * b[n].y + a.y * b[n].x;   // imaginary part
                 }
             }
         }
-
-        __syncthreads();   // don't overwrite tiles while other threads still read them
+        __syncthreads();
     }
 
-    // ---- Write results. Consecutive tx -> consecutive rows: coalesced stores.
-    #pragma unroll
+    // 3. Write this thread's results to C
     for (int n = 0; n < TN; ++n) {
-        const int gj = colBase + ty + n * TY;
-        if (gj >= N) continue;
-        #pragma unroll
+        int j = colBase + ty + n * TY;
         for (int m = 0; m < TM; ++m) {
-            const int gi = rowBase + tx + m * TX;
-            if (gi < N) {
-                T out; out.x = accRe[m][n]; out.y = accIm[m][n];
-                Cg[gi + (size_t)gj * N] = out;
-            }
+            int i = rowBase + tx + m * TX;
+            if (i < N && j < N) C[i + (size_t)j * N] = acc[m][n];
         }
     }
-}	 			  	 	   	  	 			 	      
+}
