@@ -132,7 +132,7 @@ for(int j = 0; j < N; j++)
     {
         // B[k + j*N]
         const float br = Bptr[2*(k + j*N)];
-        const float bi = Bptr[2*((k + j*N) + 1)];
+        const float bi = Bptr[2*(k + j*N) + 1];
         
         // do avx stuff
         const __m256 avx_br = _mm256_set1_ps(br);
@@ -187,8 +187,8 @@ for(int j = 0; j < N; j++)
             const __m256 c_r2 = _mm256_loadu_ps(cr+8);
 
             // add running total
-            _mm256_storeu_ps(Cptr, _mm256_add_ps(c_r1, final_r1));
-            _mm256_storeu_ps(Cptr + 8, _mm256_add_ps(c_r2, final_r2));
+            _mm256_storeu_ps(cr, _mm256_add_ps(c_r1, final_r1));
+            _mm256_storeu_ps(cr + 8, _mm256_add_ps(c_r2, final_r2));
             
         }
         // leftover in case niot divisble peroperly
