@@ -241,7 +241,7 @@ if (N<=0) { return STUDENTID;}//Your code must be able to deal with N=0 scenario
 #define ADD _mm256_add_ps
 #define MUL _mm256_mul_ps
 #define WRITE_OUT _mm256_storeu_ps
-#define PERMUTE _mm256_storeu_ps
+#define PERMUTE _mm256_permute_ps
 
 // AVX requires ptr as param so we be typecasting them
 const float* Aptr = (const float*)A;
