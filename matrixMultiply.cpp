@@ -122,28 +122,28 @@ const int left_overN = N - (N % 8);
 #pragma omp parallel for // split across 4 cores
 for(int j = 0; j < N; j++)
 {
-    for (int i = 0; i < N; i++)
-    {
-        Cptr[2*(i + j*N)] = 0.0f;
-        Cptr[2*(i + j*N) + 1] = 0.0f;
-    }
 
-    for (int k = 0; k < N; k++)
+    for (int i = 0; i < left_overN; i += 8)
     {
         // B[k + j*N]
-        const float br = Bptr[2*(k + j*N)];
-        const float bi = Bptr[2*(k + j*N) + 1];
         
-        // do avx stuff
-        const __m256 avx_br = _mm256_set1_ps(br);
-        const __m256 avx_bi = _mm256_set1_ps(bi);
-
+        float* cr = &Cptr[2*(i + j*N)];
+        // do avx stuff and replace load with set
+        __m256 c_r1 = _mm256_setzero_ps();
+        __m256 c_r2 = _mm256_setzero_ps();
+        
         // iterate for 8 rows
-        for (int i = 0; i < left_overN; i += 8)
+        // swapped loops around so some comments may be wrong and refers to previous logic
+        for (int k = 0; k < N; k++)
         {
-            // now we load 
             const float* a_again_real = &Aptr[2*(i + k*N)];
-            float* cr = &Cptr[2*(i + j*N)];
+
+            const float br = Bptr[2*(k + j*N)];
+            const float bi = Bptr[2*(k + j*N) + 1];
+
+            const __m256 avx_br = _mm256_set1_ps(br);
+            const __m256 avx_bi = _mm256_set1_ps(bi);
+            // now we load 
         
             // we wanna use 2 registers - > can only fit 4C in a 256 since its 32 x 8
             // 8 being 8 floats hence -> 4 complex numbers
@@ -182,25 +182,36 @@ for(int j = 0; j < N; j++)
             // for the second register -> other 4 C numbers
             const __m256 final_r2 = _mm256_addsub_ps(_mm256_mul_ps(a_again_8_float_max_r2, avx_br), _mm256_mul_ps(a_permuted_r2, avx_bi));
 
-            // load c matrix
-            const __m256 c_r1 = _mm256_loadu_ps(cr);
-            const __m256 c_r2 = _mm256_loadu_ps(cr+8);
-
-            // add running total
-            _mm256_storeu_ps(cr, _mm256_add_ps(c_r1, final_r1));
-            _mm256_storeu_ps(cr + 8, _mm256_add_ps(c_r2, final_r2));
+            // accumulate
+            c_r1 = _mm256_add_ps(c_r1, final_r1);
+            c_r2 = _mm256_add_ps(c_r2, final_r2);
             
         }
+        // load c matrix
+        // add running total
+        _mm256_storeu_ps(cr, c_r1);
+        _mm256_storeu_ps(cr + 8, c_r2);
         // leftover in case niot divisble peroperly
-        for (int i = left_overN; i < N; i++)
-            {
-                const float ar = Aptr[2*(i + k*N)];
-                const float ai = Aptr[2*(i + k*N) + 1];
-                Cptr[2*(i + j*N)] += ar*br - ai*bi;     
-                Cptr[2*(i + j*N) + 1] += ar*bi + ai*br;
-            }
+    }
+    // leftover rows, one at a time, each with its own full k sum
+    for (int i = left_overN; i < N; i++)
+    {
+        float tr = 0.0f, ti = 0.0f;
+        for (int k = 0; k < N; k++)
+        {
+            const float ar = Aptr[2*(i + k*N)];
+            const float ai = Aptr[2*(i + k*N) + 1];
+            const float br = Bptr[2*(k + j*N)];
+            const float bi = Bptr[2*(k + j*N) + 1];
+            tr += ar*br - ai*bi;
+            ti += ar*bi + ai*br;
+        }
+        Cptr[2*(i + j*N)]     = tr;
+        Cptr[2*(i + j*N) + 1] = ti;
     }
 }
+// 10 registers out of 16 used so far
+
 
 
 
