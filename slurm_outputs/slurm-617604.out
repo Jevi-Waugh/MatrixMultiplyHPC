@@ -1,0 +1,14 @@
+Loading compiler-rt version 2023.1.0
+Loading mkl version 2023.1.0
+Loading tbb version 2021.9.0
+
+Loading mkl/latest
+  Loading requirement: tbb/latest
+rm -f Assignment1_GradeBot *.o
+g++ -std=c++11 -O2 -mavx -fopenmp -Wl,-rpath,/home/groups/cosc3500/shared/matmul/lib -I/usr/include/openmpi-x86_64 -I/opt/local/stow/cuda-11.1/include -I/home/groups/cosc3500/shared/matmul/include  -c matrixMultiply.cpp -o matrixMultiply.o
+nvcc -O2 --gpu-architecture=sm_35 -Wno-deprecated-gpu-targets -I/home/groups/cosc3500/shared/matmul/include  -c matrixMultiplyGPU.cu -o matrixMultiplyGPU.o
+g++ -std=c++11 -O2 -mavx -fopenmp -Wl,-rpath,/home/groups/cosc3500/shared/matmul/lib -I/usr/include/openmpi-x86_64 -I/opt/local/stow/cuda-11.1/include -I/home/groups/cosc3500/shared/matmul/include  -c matrixMultiplyMPI.cpp -o matrixMultiplyMPI.o
+g++ -std=c++11 -O2 -mavx -fopenmp -Wl,-rpath,/home/groups/cosc3500/shared/matmul/lib -I/usr/include/openmpi-x86_64 -I/opt/local/stow/cuda-11.1/include -I/home/groups/cosc3500/shared/matmul/include  /home/groups/cosc3500/shared/matmul/src/Assignment1_GradeBot.cpp matrixMultiply.o matrixMultiplyGPU.o matrixMultiplyMPI.o  -lmkl_intel_lp64 -lmkl_gnu_thread -lmkl_core -lgomp -lm -ldl -L/opt/local/stow/cuda-11.1/lib64 -lcudart -lcublas -L/usr/lib64/openmpi/lib -lmpi_cxx -lmpi -L/home/groups/cosc3500/shared/matmul/lib -lrubric  -o Assignment1_GradeBot
+a100-b
+Info.	N	Matrices/second (MKL)	Matrices/second (You)	You/MKL	error	Grade
+GPU[0,1|0/1](NVIDIA A100-PCIE-40GB)	2048	223.282	138.607	1.611	3.230e-08	6.75
