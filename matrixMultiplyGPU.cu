@@ -94,8 +94,7 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
         __syncthreads();
 
         // 2. Each thread multiplies its part of the tiles into its 8x8 results
-        #pragma unroll 
-        // -  i dont need this aparantly
+        // #pragma unroll -  i dont need this aparantly
         for (int k = 0; k < TILE_DEPTH; ++k) {
 
             // Grab this thread's 8 values of B for this k
@@ -105,13 +104,13 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
                 b[n] = Bs[k][ty + n * THREADS_ACROSS_Y];
             }
 
-            #pragma unroll
+            // #pragma unroll
             for (int m = 0; m < ROWS_PER_THREAD; ++m) {
 
                 // Grab this thread's A value for row m
                 floatTypeCUDA a = As[tx + m * THREADS_ACROSS_X][k];
 
-                #pragma unroll
+                // #pragma unroll
                 for (int n = 0; n < COL_PER_THREAD; ++n) {
                     // real part
                     acc[m][n].x += a.x * b[n].x - a.y * b[n].y;
