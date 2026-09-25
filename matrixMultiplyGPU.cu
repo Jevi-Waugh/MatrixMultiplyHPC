@@ -39,7 +39,7 @@ if (N<=0) { return STUDENTID;}//Your code must be able to deal with N=0 scenario
     
     // I read this blog and took inspiration
     // https://siboehm.com/articles/22/CUDA-MMM
-    
+    // This is my own code, I only used AI the +1 in the __shared__ variables
     // 
     // 
     // 
@@ -115,7 +115,7 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
         __syncthreads();
 
         // 2. Each thread multiplies its part of the tiles into its 8x8 results
-        #pragma unroll 
+        // #pragma unroll 
         // -  i dont need this aparantly
         for (int k = 0; k < TILE_DEPTH; ++k) {
 
@@ -126,13 +126,13 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
                 b[n] = Bs[k][ty + n * THREADS_ACROSS_Y];
             }
 
-            #pragma unroll
+            // #pragma unroll
             for (int m = 0; m < ROWS_PER_THREAD; ++m) {
 
                 // Grab this thread's A value for row m
                 floatTypeCUDA a = As[tx + m * THREADS_ACROSS_X][k];
 
-                #pragma unroll
+                // #pragma unroll
                 for (int n = 0; n < COL_PER_THREAD; ++n) {
                     // real part
                     acc[m][n].x += a.x * b[n].x - a.y * b[n].y;
