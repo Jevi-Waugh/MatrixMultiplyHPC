@@ -32,6 +32,24 @@ __host__ int matrixMultiply_GPU(int N, const floatTypeCUDA* A, const floatTypeCU
 if (N<=0) { return STUDENTID;}//Your code must be able to deal with N=0 scenario without crashing. 			 			  	 	   	  	 			 	      
 
 //WRITE YOUR CODE HERE
+    // -------------COMMENTS FOR MARKER -------------
+    //----------------INTERNET & AI USAGE-----------------
+    // 
+    // 
+    
+    // I read this blog and took inspiration
+    // https://siboehm.com/articles/22/CUDA-MMM
+    
+    // 
+    // 
+    // 
+    // 
+
+    //----------------INTERNET & AI USAGE----------------- 
+    // -------------COMMENTS FOR MARKER -------------
+
+
+
     // 256 threads in each block
     // the dim3 is just cuda's way of holding some sizes
     dim3 threads_per_block(THREADS_PER_BLOCK);
@@ -56,12 +74,13 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
     // Tile of B in shared memory, indexed [k][col] (+1 avoids bank conflicts)
     __shared__ floatTypeCUDA Bs[TILE_DEPTH][TILE_COL + 1];
 
-    // This thread's number in the block (0 to 255)
+    // This thread's number in the block - 0 to 255
     int tid = threadIdx.x;
-    // This thread's row slot (0 to 15)
+    // This thread's row slot - 0 to 15
     int tx = tid % THREADS_ACROSS_X;
-    // This thread's column slot (0 to 15)
+    // This thread's column slot - 0 to 15
     int ty = tid / THREADS_ACROSS_X;
+
     // First row of this block's tile
     int rowBase = blockIdx.x * TILE_ROWS;
     // First column of this block's tile
@@ -78,6 +97,7 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
         for (int idx = tid; idx < TILE_ROWS * TILE_DEPTH; idx += THREADS_PER_BLOCK) {
             int row = idx % TILE_ROWS;
             int k = idx / TILE_ROWS;
+
             int i = rowBase + row;
             int gk = k0 + k;
             As[row][k] = (i < N && gk < N) ? A[i + (size_t)gk * N] : zero;
@@ -85,6 +105,7 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
         for (int idx = tid; idx < TILE_DEPTH * TILE_COL; idx += THREADS_PER_BLOCK) {
             int k = idx % TILE_DEPTH;
             int col = idx / TILE_DEPTH;
+
             int gk = k0 + k;
             int j = colBase + col;
             Bs[k][col] = (gk < N && j < N) ? B[gk + (size_t)j * N] : zero;
@@ -94,7 +115,8 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
         __syncthreads();
 
         // 2. Each thread multiplies its part of the tiles into its 8x8 results
-        // #pragma unroll -  i dont need this aparantly
+        #pragma unroll 
+        // -  i dont need this aparantly
         for (int k = 0; k < TILE_DEPTH; ++k) {
 
             // Grab this thread's 8 values of B for this k
@@ -104,13 +126,13 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
                 b[n] = Bs[k][ty + n * THREADS_ACROSS_Y];
             }
 
-            // #pragma unroll
+            #pragma unroll
             for (int m = 0; m < ROWS_PER_THREAD; ++m) {
 
                 // Grab this thread's A value for row m
                 floatTypeCUDA a = As[tx + m * THREADS_ACROSS_X][k];
 
-                // #pragma unroll
+                #pragma unroll
                 for (int n = 0; n < COL_PER_THREAD; ++n) {
                     // real part
                     acc[m][n].x += a.x * b[n].x - a.y * b[n].y;
@@ -124,7 +146,7 @@ __global__ void matrixMultiplyKernel_GPU(int N, const floatTypeCUDA* A, const fl
         __syncthreads();
     }
 
-    // 3. Write this thread's results to C
+    // 3. Write back  thread's results to C
     for (int n = 0; n < COL_PER_THREAD; ++n) {
         int j = colBase + ty + n * THREADS_ACROSS_Y;
         for (int m = 0; m < ROWS_PER_THREAD; ++m) {
